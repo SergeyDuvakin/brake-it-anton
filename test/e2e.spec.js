@@ -3181,3 +3181,70 @@ test("turning an iPhone back and forth fits the game the same way every time", a
     await browser.close();
   }
 });
+
+test("a stale fixed box after a turn cannot shrink the game; every screen fits the same way", async () => {
+  test.setTimeout(90000);
+  const browser = await webkit.launch();
+  try {
+    const context = await browser.newContext({ viewport: { width: 414, height: 896 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2, userAgent: IPHONE_UA });
+    const page = await context.newPage();
+    const errors = watchErrors(page);
+    await page.goto(gameURL("e2e=1"));
+    await page.waitForFunction(() => window.__anton?.hotspots().length > 0);
+    const box = () => page.evaluate(() => {
+      const rect = document.querySelector("canvas").getBoundingClientRect();
+      return [rect.left, rect.top, rect.width, rect.height].map((value) => Math.round(value));
+    });
+    for (let turn = 0; turn < 3; turn += 1) {
+      await page.setViewportSize({ width: 896, height: 414 });
+      await page.waitForFunction(() => !document.body.classList.contains("is-portrait"));
+      await page.setViewportSize({ width: 414, height: 896 });
+      await page.waitForFunction(() => document.body.classList.contains("is-portrait"));
+    }
+    await page.setViewportSize({ width: 896, height: 414 });
+    await page.waitForFunction(() => !document.body.classList.contains("is-portrait"));
+    await page.waitForTimeout(800);
+    const title = await box();
+    const free = await page.evaluate(() => {
+      const style = getComputedStyle(document.getElementById("wrap"));
+      const top = parseFloat(style.paddingTop) || 0;
+      const bottom = parseFloat(style.paddingBottom) || 0;
+      return { top, height: window.visualViewport.height - top - bottom, width: window.visualViewport.width };
+    });
+    // Centered in the free area under the home-screen line, as large as it fits.
+    expect(title[3]).toBe(Math.min(free.height, Math.floor((free.width * 9) / 16)));
+    expect(Math.abs(title[0] - (free.width - title[2]) / 2)).toBeLessThanOrEqual(1);
+    expect(Math.abs(title[1] - free.top - (free.height - title[3]) / 2)).toBeLessThanOrEqual(1);
+
+    // iOS can leave a position:fixed box at its pre-turn size until the next touch.
+    // The start screen used to shrink into the top of the screen from that box.
+    await page.evaluate(() => {
+      const wrap = document.getElementById("wrap");
+      Object.assign(wrap.style, { inset: "auto", left: "0px", top: "0px", width: "896px", height: "330px" });
+    });
+    await page.waitForTimeout(400);
+    expect(await box()).toEqual(title);
+    await page.evaluate(() => {
+      const wrap = document.getElementById("wrap");
+      for (const key of ["inset", "left", "top", "width", "height"]) wrap.style[key] = "";
+    });
+    await page.waitForTimeout(200);
+
+    // The ride, its pause card and the result use the very same frame.
+    await page.evaluate(() => window.__anton.debugStart("lesson1"));
+    await page.waitForFunction(() => window.__anton.getState().phase === "drive", null, { timeout: 15000 });
+    expect(await box()).toEqual(title);
+    await clickId(page, "pause", "touch");
+    await page.waitForFunction(() => window.__anton.getState().phase === "pause");
+    expect(await box()).toEqual(title);
+    await clickId(page, "resume", "touch");
+    await page.evaluate(() => window.__anton.debugImpact("car"));
+    await page.waitForFunction(() => window.__anton.getState().phase === "result", null, { timeout: 15000 });
+    expect(await box()).toEqual(title);
+    const meta = await page.evaluate(() => document.querySelector('meta[name="viewport"]').getAttribute("content"));
+    expect(meta).toContain("maximum-scale=1");
+    expect(errors).toEqual([]);
+  } finally {
+    await browser.close();
+  }
+});
