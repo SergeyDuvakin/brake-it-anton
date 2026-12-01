@@ -34,7 +34,7 @@ import {
 } from "./session.js";
 import { applyVictory, freshSave, noteInfiniteDistance, parseSave, toggleSetting } from "./storage.js";
 import { drainFrame } from "./clock.js";
-import { backingScale, clampPlacement, contentBox, stablePlacement, tightestBox } from "./viewport.js";
+import { backingScale, freeArea, stablePlacement } from "./viewport.js";
 import { HOME_HINT_KEY, isIosDevice, isPortraitOrientation, shouldShowHomeHint } from "./mobile.js";
 
 const canvas = document.getElementById("game");
@@ -541,39 +541,45 @@ document.addEventListener("visibilitychange", () => {
 
 // Whole pixels only, so a fractional toolbar twitch does not refit every frame.
 function pixelMetric(raw) {
+  const out = {};
+  for (const key of Object.keys(raw)) out[key] = Math.round(raw[key]);
+  return out;
+}
+
+function wrapPadding(wrap) {
+  if (!wrap) return { top: 0, right: 0, bottom: 0, left: 0 };
+  const style = getComputedStyle(wrap);
   return {
-    innerWidth: Math.round(raw.innerWidth),
-    innerHeight: Math.round(raw.innerHeight),
-    visualWidth: Math.round(raw.visualWidth),
-    visualHeight: Math.round(raw.visualHeight),
-    wrapWidth: Math.round(raw.wrapWidth),
-    wrapHeight: Math.round(raw.wrapHeight),
+    top: parseFloat(style.paddingTop) || 0,
+    right: parseFloat(style.paddingRight) || 0,
+    bottom: parseFloat(style.paddingBottom) || 0,
+    left: parseFloat(style.paddingLeft) || 0,
   };
 }
 
 function readMetric() {
   const box = window.visualViewport;
   const wrap = document.getElementById("wrap");
+  const pad = wrapPadding(wrap);
   return {
     innerWidth: window.innerWidth || 0,
     innerHeight: window.innerHeight || 0,
     visualWidth: box?.width || 0,
     visualHeight: box?.height || 0,
+    visualLeft: box?.offsetLeft || 0,
+    visualTop: box?.offsetTop || 0,
     wrapWidth: wrap?.clientWidth || 0,
     wrapHeight: wrap?.clientHeight || 0,
+    padTop: pad.top,
+    padRight: pad.right,
+    padBottom: pad.bottom,
+    padLeft: pad.left,
   };
 }
 
 function metricChanged(next) {
   if (!metric) return true;
-  return (
-    next.innerWidth !== metric.innerWidth ||
-    next.innerHeight !== metric.innerHeight ||
-    next.visualWidth !== metric.visualWidth ||
-    next.visualHeight !== metric.visualHeight ||
-    next.wrapWidth !== metric.wrapWidth ||
-    next.wrapHeight !== metric.wrapHeight
-  );
+  return Object.keys(next).some((key) => next[key] !== metric[key]);
 }
 
 function syncOrient() {
@@ -640,56 +646,22 @@ function applyBuffer() {
 function fitCanvas() {
   const wrap = document.getElementById("wrap");
   const measured = readMetric();
-  let originX = 0;
-  let originY = 0;
-  let wrapW = 0;
-  let wrapH = 0;
-  if (wrap && measured.wrapWidth > 0 && measured.wrapHeight > 0) {
-    const style = getComputedStyle(wrap);
-    const pad = {
-      top: parseFloat(style.paddingTop) || 0,
-      right: parseFloat(style.paddingRight) || 0,
-      bottom: parseFloat(style.paddingBottom) || 0,
-      left: parseFloat(style.paddingLeft) || 0,
-    };
-    const inner = contentBox(measured.wrapWidth, measured.wrapHeight, pad);
-    wrapW = inner.width;
-    wrapH = inner.height;
-    const rect = wrap.getBoundingClientRect();
-    originX = rect.left + pad.left;
-    originY = rect.top + pad.top;
-  }
-  const outer = tightestBox({
-    innerWidth: measured.innerWidth,
-    innerHeight: measured.innerHeight,
-    visualWidth: measured.visualWidth,
-    visualHeight: measured.visualHeight,
-    wrapWidth: wrapW,
-    wrapHeight: wrapH,
+  const rect = wrap?.getBoundingClientRect();
+  const area = freeArea({
+    visual: { left: measured.visualLeft, top: measured.visualTop, width: measured.visualWidth, height: measured.visualHeight },
+    inner: { width: measured.innerWidth, height: measured.innerHeight },
+    wrap: rect ? { left: rect.left, top: rect.top, width: rect.width, height: rect.height } : null,
+    pad: { top: measured.padTop, right: measured.padRight, bottom: measured.padBottom, left: measured.padLeft },
   });
-  if (!(outer.width > 0) || !(outer.height > 0)) return;
-  const visible = tightestBox({
-    innerWidth: measured.innerWidth,
-    innerHeight: measured.innerHeight,
-    visualWidth: measured.visualWidth,
-    visualHeight: measured.visualHeight,
-  });
-  const next = stablePlacement(placement, outer.width, outer.height);
-  const css = clampPlacement(
-    {
-      left: originX + next.left,
-      top: originY + next.top,
-      width: next.width,
-      height: next.height,
-    },
-    visible.width || outer.width,
-    visible.height || outer.height,
-  );
-  placement = {
-    width: css.width,
-    height: css.height,
-    left: css.left - Math.round(originX),
-    top: css.top - Math.round(originY),
+  if (!area) return;
+  const originX = Math.round(area.left);
+  const originY = Math.round(area.top);
+  placement = stablePlacement(placement, area.width, area.height);
+  const css = {
+    left: originX + placement.left,
+    top: originY + placement.top,
+    width: placement.width,
+    height: placement.height,
   };
   if (
     painted &&
@@ -706,6 +678,10 @@ function fitCanvas() {
   canvas.style.top = `${css.top}px`;
   canvas.style.width = `${css.width}px`;
   canvas.style.height = `${css.height}px`;
+  // The size is final here. A percentage cap would follow the fixed
+  // containing block, which iOS can leave at its pre-turn size.
+  canvas.style.maxWidth = "none";
+  canvas.style.maxHeight = "none";
   applyBuffer();
 }
 
@@ -750,7 +726,8 @@ if (homeHintEl && typeof window.ResizeObserver === "function") {
   }).observe(homeHintEl);
 }
 // iOS settles the safe-area insets after the turn, sometimes with no resize
-// event left to come. The wrap's own box is the final word on the free space.
+// event left to come. The wrap's padding carries them, and a padding change
+// resizes the wrap's content box.
 const wrapEl = document.getElementById("wrap");
 if (wrapEl && typeof window.ResizeObserver === "function") {
   new window.ResizeObserver(() => fitCanvas()).observe(wrapEl);
