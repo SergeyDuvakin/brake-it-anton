@@ -130,3 +130,41 @@ export function stablePlacement(previous, outerW, outerH, slack = 2) {
   }
   return fresh;
 }
+
+/**
+ * The rectangle the frame may use, in client pixels.
+ * Its size is the overlap of window.inner* and the visual viewport: a stale
+ * portrait size left in one of them only shrinks the overlap. The wrap's own
+ * box is not used. On iOS a position:fixed box can keep its pre-turn size
+ * until the next touch, and that size used to shrink the start screen into
+ * the top of the screen. Only the wrap's padding is used, for the notch,
+ * the home bar and the home-screen line. The rectangle starts at the visual
+ * viewport's offset, so the frame is centered in what is really on screen.
+ */
+export function freeArea({ visual, inner, wrap, pad }) {
+  const size = tightestBox({
+    innerWidth: inner?.width,
+    innerHeight: inner?.height,
+    visualWidth: visual?.width,
+    visualHeight: visual?.height,
+  });
+  let left = Number(visual?.left) || 0;
+  let top = Number(visual?.top) || 0;
+  let width = size.width;
+  let height = size.height;
+  if (!(width > 0) || !(height > 0)) {
+    if (!(wrap?.width > 0) || !(wrap?.height > 0)) return null;
+    left = Number(wrap.left) || 0;
+    top = Number(wrap.top) || 0;
+    width = wrap.width;
+    height = wrap.height;
+  }
+  const inset = contentBox(width, height, pad);
+  const area = {
+    left: left + Math.max(0, Number(pad?.left) || 0),
+    top: top + Math.max(0, Number(pad?.top) || 0),
+    width: inset.width,
+    height: inset.height,
+  };
+  return area.width > 1 && area.height > 1 ? area : null;
+}

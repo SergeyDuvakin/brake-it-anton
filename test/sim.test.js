@@ -10,7 +10,7 @@ import { join, extname } from "node:path";
 import { anchorKind, farDs, groundDs, paintFarToNear, screenFootprint } from "../js/anchors.js";
 import { CFG } from "../js/config.js";
 import { drainFrame } from "../js/clock.js";
-import { backingScale, clampPlacement, contentBox, frameSize, stableFrame, stablePlacement, tightestBox } from "../js/viewport.js";
+import { backingScale, clampPlacement, contentBox, frameSize, freeArea, stableFrame, stablePlacement, tightestBox } from "../js/viewport.js";
 import { HOME_HINT_KEY, isPortraitOrientation, shouldShowHomeHint } from "../js/mobile.js";
 import { letterboxRect, logicalPoint } from "../js/geom.js";
 import { FUTURE_CARS, STUDENTS } from "../js/future.js";
@@ -4331,4 +4331,39 @@ test("the load bar and the start layout match the approved sheet", () => {
     if (!unused.has(item.file)) needed.add(item.file);
   }
   for (const file of needed) assert.ok(startFiles.has(file), file);
+});
+
+test("the free area comes from the window and the visual viewport, never from a stale fixed box", () => {
+  // iPhone 11 landscape in a Safari tab: home-screen line 54 px, notch insets 48 px, home bar 21 px.
+  const pad = { top: 54, right: 48, bottom: 21, left: 48 };
+  const visual = { left: 0, top: 0, width: 896, height: 414 };
+  const inner = { width: 896, height: 414 };
+  const fresh = freeArea({ visual, inner, wrap: { left: 0, top: 0, width: 896, height: 414 }, pad });
+  assert.deepEqual(fresh, { left: 48, top: 54, width: 800, height: 339 });
+  // A fixed box that kept a shorter or a portrait size changes nothing.
+  for (const wrap of [{ left: 0, top: 0, width: 896, height: 330 }, { left: 0, top: 0, width: 414, height: 896 }]) {
+    assert.deepEqual(freeArea({ visual, inner, wrap, pad }), fresh);
+  }
+  // A stale portrait height in one source only shrinks the overlap.
+  assert.deepEqual(freeArea({ visual: { left: 0, top: 0, width: 896, height: 840 }, inner, wrap: null, pad }), fresh);
+  // A zoomed or shifted visual viewport: the area starts where the screen shows the page.
+  assert.deepEqual(
+    freeArea({ visual: { left: 40, top: 30, width: 700, height: 340 }, inner, wrap: null, pad: {} }),
+    { left: 40, top: 30, width: 700, height: 340 },
+  );
+  // No window sizes at all: the wrap is the last resort.
+  assert.deepEqual(freeArea({ visual: null, inner: null, wrap: { left: 0, top: 0, width: 896, height: 414 }, pad: {} }), { left: 0, top: 0, width: 896, height: 414 });
+  assert.equal(freeArea({ visual: null, inner: null, wrap: null, pad: {} }), null);
+
+  // Many turns: landscape lands on the same centered frame every time.
+  let previous = null;
+  const seen = new Set();
+  for (let turn = 0; turn < 12; turn += 1) {
+    const portrait = freeArea({ visual: { left: 0, top: 0, width: 414, height: 896 }, inner: { width: 414, height: 896 }, wrap: null, pad: {} });
+    previous = stablePlacement(previous, portrait.width, portrait.height);
+    const land = freeArea({ visual, inner, wrap: { left: 0, top: 0, width: 896, height: 300 + turn * 7 }, pad });
+    previous = stablePlacement(previous, land.width, land.height);
+    seen.add(JSON.stringify([land.left + previous.left, land.top + previous.top, previous.width, previous.height]));
+  }
+  assert.deepEqual([...seen], [JSON.stringify([147, 54, 602, 339])]);
 });
