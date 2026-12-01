@@ -4367,3 +4367,81 @@ test("the free area comes from the window and the visual viewport, never from a 
   }
   assert.deepEqual([...seen], [JSON.stringify([147, 54, 602, 339])]);
 });
+
+function carBoxesOverlap(sim, h) {
+  if (!h.pose) return false;
+  const hx = hazardWorldX(h, sim);
+  const lateral = Math.abs(sim.x - hx) < CFG.carHalfW + h.halfW - 0.05;
+  const along = sim.s + CFG.carHalfFront > h.pose.s - h.halfL + 0.05 && sim.s - CFG.carHalfBack < h.pose.s + h.halfL - 0.05;
+  return lateral && along;
+}
+
+test("a car that pulled out and was bumped drives on at traffic pace; the player never rolls through it", () => {
+  const step = 1 / 60;
+  // Lesson 4 carries fish, so the bump costs fish and body, and the ride goes on.
+  const lesson = getMission("lesson4");
+  const sim = createSim({ ...lesson, hazards: lesson.hazards.filter((h) => h.type === "cutin") }, 3);
+  const cut = sim.hazards.find((h) => h.type === "cutin");
+  let hitAt = null;
+  let start = null;
+  for (let i = 0; i < 60 * 90 && !sim.done; i += 1) {
+    const needsTap = sim.attention === "phone" || sim.attention === "drowsy" || sim.attention === "asleep";
+    stepSim(sim, step, { held: false, tap: needsTap });
+    if (cut.resolved === "hit" && hitAt === null) {
+      hitAt = sim.t;
+      start = cut.pose.s;
+    }
+    if (hitAt !== null) assert.equal(carBoxesOverlap(sim, cut), false, `overlap at t=${sim.t.toFixed(2)}`);
+    if (hitAt !== null && sim.t - hitAt > 6) break;
+  }
+  assert.ok(hitAt !== null, "a cruise run hits the car that pulls out");
+  assert.ok(sim.stats.collisions >= 1);
+  const pace = (cut.pose.s - start) / (sim.t - hitAt);
+  assert.ok(pace > 10, `average pace after the bump ${pace.toFixed(2)} m/s`);
+  assert.ok(cut.trafficV >= 17.9, `settled pace ${cut.trafficV}`);
+  assert.equal(cut.pose.x, cut.x, "it drives on in its lane");
+});
+
+test("over random rides no car that pulled out ever sits inside the player's car, and each one drives on at traffic pace", () => {
+  const step = 1 / 60;
+  let rides = 0;
+  const outcomes = { hit: 0, clear: 0 };
+  for (let r = 0; r < 150; r += 1) {
+    const mission = r % 3 === 2 ? buildInfinite(1 + (r % 37)) : getMission(["lesson1", "lesson2", "lesson3", "lesson4"][r % 4]);
+    if (!mission?.hazards.some((h) => h.type === "cutin")) continue;
+    const sim = createSim(mission, 1 + r);
+    const brakeAt = 4 + ((r * 7919) % 40);
+    const style = r % 3;
+    const last = mission.hazards.filter((h) => h.type === "cutin").at(-1).s;
+    const track = new Map();
+    for (let i = 0; i < 60 * 240 && !sim.done && sim.s < last + 120; i += 1) {
+      const next = nextHazard(sim);
+      let held = false;
+      if (next && !next.trust) {
+        const d = next.s - sim.s;
+        held = style === 0 ? false : style === 1 ? d < brakeAt && sim.v > 1 : d < brakeAt && d > 2 && sim.v > 4;
+      }
+      const needsTap = sim.attention === "phone" || sim.attention === "drowsy" || sim.attention === "asleep";
+      stepSim(sim, step, { held, tap: needsTap });
+      for (const h of sim.hazards) {
+        if (h.type !== "cutin") continue;
+        // After every step: a contact was either held short, shoved clear or scored as a hit.
+        assert.equal(carBoxesOverlap(sim, h), false, `ride ${r} ${h.id} (${h.resolved || "live"}, ${h.motion}) inside the car at s=${sim.s.toFixed(2)}`);
+        if (!h.resolved || h.motion !== "lane" || h.pose.s < sim.s) continue;
+        const seen = track.get(h.id) || { s: h.pose.s, t: sim.t, how: h.resolved };
+        seen.lastS = h.pose.s;
+        seen.lastT = sim.t;
+        track.set(h.id, seen);
+      }
+    }
+    for (const seen of track.values()) {
+      if (seen.lastT - seen.t < 4) continue;
+      outcomes[seen.how] = (outcomes[seen.how] || 0) + 1;
+      const pace = (seen.lastS - seen.s) / (seen.lastT - seen.t);
+      assert.ok(pace > 10, `ride ${r}: a car that pulled out crawls at ${pace.toFixed(2)} m/s after "${seen.how}"`);
+    }
+    rides += 1;
+  }
+  assert.ok(rides > 80, `${rides} rides`);
+  assert.ok(outcomes.hit > 3, `bumped cars checked: ${JSON.stringify(outcomes)}`);
+});
