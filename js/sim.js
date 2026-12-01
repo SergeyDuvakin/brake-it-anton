@@ -296,6 +296,10 @@ function initEntity(h) {
 function advanceEntity(h, sim, dt) {
   if (!h.pose) initEntity(h);
   if (h.wobbleT > 0) h.wobbleT = Math.max(0, h.wobbleT - dt);
+  if (h.resolved && h.type === "cutin") {
+    driveOn(h, sim, dt);
+    return;
+  }
   if (h.resolved) return;
   const dist = h.s - sim.s;
   if (h.family === "pedestrian") advancePedestrian(h, sim, dt, dist);
@@ -510,6 +514,41 @@ function advanceCutin(h, sim, dt, dist) {
   else if (h.motion === "lane") h.crossT = dur * 0.5;
   else h.crossT = (h.motionT / CUT_ENTER) * dur * 0.4;
   if (sim.v < 3.6 && h.playerBraked) h.yielded = true;
+}
+
+/** Traffic pace a car that pulled out settles into, in m/s. Above any cruise cap. */
+const CUT_TRAFFIC_SPEED = Math.max(18, CFG.infiniteSpeedCap + 2);
+const CUT_TRAFFIC_ACCEL = 5;
+
+/**
+ * A car that pulled out and is done with the player (bumped, shoved or
+ * passed) does not freeze in the lane. It finishes pulling in and drives on
+ * along its lane, never slower than the player and speeding up to traffic
+ * pace, so the player's car can never roll into or through it. In the
+ * player's lane it always stays ahead of the bumper. One that waited at the
+ * curb stays there, and one the player has already passed stays behind.
+ */
+function driveOn(h, sim, dt) {
+  if (!h.pose) initEntity(h);
+  if (h.motion === "curb" || h.motion === "rest") return;
+  if (h.pose.s < sim.s) return;
+  if (h.motion === "enter") {
+    h.motionT += dt;
+    const curb = sideX(h, WAIT_X.cutin);
+    if (h.motionT < CUT_ENTER) h.pose.x = curb + (h.x - curb) * smooth(h.motionT / CUT_ENTER);
+    else {
+      h.motion = "lane";
+      h.pose.x = h.x;
+    }
+  } else {
+    h.motion = "lane";
+    h.pose.x = h.x;
+  }
+  const from = Math.max(h.trafficV || 0, Math.max(0, sim.v));
+  h.trafficV = Math.min(CUT_TRAFFIC_SPEED, Math.max(from, (h.trafficV || 0) + CUT_TRAFFIC_ACCEL * dt));
+  h.pose.s += h.trafficV * dt;
+  if (lateralOverlap(sim, h)) h.pose.s = Math.max(h.pose.s, sim.s + CFG.carHalfFront + h.halfL + 0.55);
+  h.s = h.pose.s;
 }
 
 /** Knock a living body out of the car. Statics and a stopped car stay put. */
