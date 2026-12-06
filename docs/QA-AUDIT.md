@@ -1,5 +1,7 @@
 # QA-аудит Brake It, Anton
 
+> **Устарело (6 декабря 2026).** Историческая справка, по ней не работаем. Действующие документы: ТЗ v2.0 — [`docs/TZ_Instructor.md`](TZ_Instructor.md) и план v5 — [`docs/plan-etapy.md`](plan-etapy.md).
+
 Опубликованная база: `ce1f0206e39c4a743162b10a23ec74e322c938db` (`main` после иконки).
 Ветка этого прохода: `cursor/title-jitter-qa-3e96`. Предыдущий коммит ветки: `c6e590671e87b1333dca568e7779daf14847e7e1`. Ветка не влита и на сайт не выкладывалась.
 Телефон и сон остаются в PR https://github.com/SergeyDuvakin/brake-it-anton/pull/5 , коммит `296a164f385571046316ca0539e848012bcc816c`. В эту ветку не входили.

@@ -1,5 +1,7 @@
 # Visual Assets Manifest — «Инструктор»
 
+> **Частично устарело (6 декабря 2026).** Актуален только реестр источников и лицензий; стиль — пиксель-арт, правила и числа — в ТЗ v2.0 ([`docs/TZ_Instructor.md`](TZ_Instructor.md)), очередь работ — в плане v5 ([`docs/plan-etapy.md`](plan-etapy.md)).
+
 Canvas reference: 1600×900. Стиль: `/workspace/instructor-wacky/` (оригинальный Pillow-генератор `draw.py`, не финальный pipeline спрайтов).
 
 Легенда статуса:
