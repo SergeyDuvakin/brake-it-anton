@@ -1,5 +1,7 @@
 # Полный QA перед релизом
 
+> **Устарело (6 декабря 2026).** Историческая справка, по ней не работаем. Действующие документы: ТЗ v2.0 — [`docs/TZ_Instructor.md`](TZ_Instructor.md) и план v5 — [`docs/plan-etapy.md`](plan-etapy.md).
+
 Ветка: `cursor/release-qa-13c8`. База PR — текущий `main` (`f60e812`). В релиз вошёл весь стек PR #8, #9 и #11–#24 плюс правки этого прохода. Сам PR не влит, на GitHub Pages ничего не выкладывалось.
 
 Среда: Node 22, Playwright 1.56.1, Chromium, WebKit и Firefox (сборки Playwright на Linux). Это не iPhone и не Android. Физический телефон здесь не проверялся.
