@@ -1,6 +1,6 @@
 # Brake It, Anton — анализ на рефакторинг
 
-> **Устарело (6 декабря 2026).** Историческая справка, по ней не работаем. Действующие документы: ТЗ v2.0 — [`docs/TZ_Instructor.md`](TZ_Instructor.md) и план v5 — [`docs/plan-etapy.md`](plan-etapy.md).
+> **Устарело (6 декабря 2026).** Историческая справка, по ней не работаем. Действующие документы: ТЗ v2.1 — [`docs/TZ_Instructor.md`](TZ_Instructor.md) и план v5.1 — [`docs/plan-etapy.md`](plan-etapy.md).
 
 Дата: 17 ноября 2026, Europe/Moscow.
 Репозиторий: `https://github.com/SergeyDuvakin/brake-it-anton`, `main` @ `f86b4e7`.
