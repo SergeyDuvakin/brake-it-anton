@@ -1,6 +1,6 @@
-# Бест-практики для плана v5.2 — сводка и источники
+# Бест-практики для плана v5.2 / v5.3 — сводка и источники
 
-**7 декабря 2026.** Документ к ТЗ v2.2 (§19) и плану v5.2. Для каждого пункта плана (R01–R19, Q01–Q113) мы искали, как ту же задачу решают известные студии, движки и руководства, и записали вывод в блок «Бест-практика» пункта. Здесь — сводка по темам и полный список источников.
+**7 декабря 2026.** Документ к ТЗ v2.2 / v2.3 (§19) и плану v5.2 / v5.3. Вечером 7 декабря Сергей принял оба предложения (см. ниже); сами источники не менялись. Для каждого пункта плана (R01–R19, Q01–Q113) мы искали, как ту же задачу решают известные студии, движки и руководства, и записали вывод в блок «Бест-практика» пункта. Здесь — сводка по темам и полный список источников.
 
 ## Как проверяли
 
@@ -66,7 +66,7 @@ Reynolds: arrival (скорость падает к цели внутри рад
 
 Пункты: Q08, Q09, Q10, Q11, Q27, Q28, Q29, Q30, Q31, Q32, Q33, Q34, Q36, Q37, Q54, Q56, Q81, Q82, Q83.
 
-Зона касания ≥ 44 pt (Apple HIG) / 44 CSS px (WCAG 2.5.5), зона может быть больше рисунка; текст в iOS по умолчанию 17 pt, минимум 11 pt; Reduce Motion убирает автоматические и повторяющиеся анимации; важное не передаётся только цветом (GAG, Xbox 103); фоновое движение отключаемо (Xbox 117). Изменено: зоны касания 28 нат. px по худшему масштабу 0,404, `PAUSE_BUTTON` ≥ 112×112 px канваса, бак отличим формой. Предложено Сергею: крупный шрифт при `largeUi` (Apple: увеличение текста до 200 %).
+Зона касания ≥ 44 pt (Apple HIG) / 44 CSS px (WCAG 2.5.5), зона может быть больше рисунка; текст в iOS по умолчанию 17 pt, минимум 11 pt; Reduce Motion убирает автоматические и повторяющиеся анимации; важное не передаётся только цветом (GAG, Xbox 103); фоновое движение отключаемо (Xbox 117). Изменено: зоны касания 28 нат. px по худшему масштабу 0,404, `PAUSE_BUTTON` ≥ 112×112 px канваса, бак отличим формой. Принято 7 декабря 2026: при `largeUi` шрифт ×8 (200 % от ×4, целая сетка); ×6 отвергнут.
 
 Источники: [Apple HIG: Accessibility](https://developer.apple.com/design/human-interface-guidelines/accessibility); [Apple HIG: Designing for games](https://developer.apple.com/design/human-interface-guidelines/designing-for-games); [Apple HIG: Buttons](https://developer.apple.com/design/human-interface-guidelines/buttons); [WCAG 2.1: Target Size](https://www.w3.org/WAI/WCAG21/Understanding/target-size.html); [WCAG 2.1: Animation from Interactions](https://www.w3.org/WAI/WCAG21/Understanding/animation-from-interactions.html); [MDN: prefers-reduced-motion](https://developer.mozilla.org/en-US/docs/Web/CSS/@media/prefers-reduced-motion); [Game Accessibility Guidelines](https://gameaccessibilityguidelines.com/full-list/); [Xbox Accessibility Guideline 101: Text display](https://learn.microsoft.com/en-us/gaming/accessibility/xbox-accessibility-guidelines/101); [Xbox Accessibility Guideline 103: Additional channels for visual and audio cues](https://learn.microsoft.com/en-us/gaming/accessibility/xbox-accessibility-guidelines/103); [Xbox Accessibility Guideline 117: Visual distractions and motion settings](https://learn.microsoft.com/en-us/gaming/accessibility/xbox-accessibility-guidelines/117); [Playwright: Emulation](https://playwright.dev/docs/emulation); [Ordered dithering](https://en.wikipedia.org/wiki/Ordered_dithering).
 
@@ -90,7 +90,7 @@ Spelunky сначала гарантирует путь решения, пото
 
 Пункты: Q23, Q35, Q38, Q39, Q41, Q42, Q43, Q45, Q46, Q47, Q48, Q49, Q50, Q51, Q52, Q53, Q57, Q58, Q59, Q60, Q61, Q62, Q63, Q64, Q66, Q67, Q68, Q69, Q86, Q87, Q88, Q89, Q90, Q91, Q92, Q108, Q110, Q111.
 
-Двенадцать принципов анимации: anticipation, follow through, secondary action, staging, timing, pose to pose. Slynyrd: 8 кадров шага — баланс для крупной фигуры, в 8-битных JRPG хватало 2; у персонажа сверху минимум 4 направления, сторону отражают. Aseprite: слои, теги (в том числе ping-pong), листы кадров с JSON. Valve выбирает реплику по контексту. Предложено Сергею: отражение симметричных кадров машины (Q108).
+Двенадцать принципов анимации: anticipation, follow through, secondary action, staging, timing, pose to pose. Slynyrd: 8 кадров шага — баланс для крупной фигуры, в 8-битных JRPG хватало 2; у персонажа сверху минимум 4 направления, сторону отражают. Aseprite: слои, теги (в том числе ping-pong), листы кадров с JSON. Valve выбирает реплику по контексту. Принято 7 декабря 2026: 16 направлений из 9 уникальных кадров горизонтальным отражением, только у симметричной машины (Q108).
 
 Источники: [Twelve basic principles of animation](https://en.wikipedia.org/wiki/Twelve_basic_principles_of_animation); [Adding Weight: Anticipation](https://www.gamedeveloper.com/design/adding-weight-to-your-game-design-part-2-anticipation); [Steve Swink: Game Feel](https://www.gamedeveloper.com/design/game-feel-the-secret-ingredient); [Slynyrd: Pixelblog 8 — Intro to Animation](https://www.slynyrd.com/blog/2018/8/19/pixelblog-8-intro-to-animation); [Slynyrd: Pixelblog 22 — Top Down Character Sprites](https://www.slynyrd.com/blog/2019/10/21/pixelblog-22-top-down-character-sprites); [Slynyrd: Pixelblog 50 — Human Walk Cycle](https://www.slynyrd.com/blog/2024/5/24/pixelblog-50-human-walk-cycle); [Aseprite: Layers](https://www.aseprite.org/docs/layers/); [Aseprite: Tags](https://www.aseprite.org/docs/tags/); [Aseprite: Sprite Sheet](https://www.aseprite.org/docs/sprite-sheet/); [Valve, GDC 2012: AI-driven Dynamic Dialog](https://www.gdcvault.com/play/1015528/AI-driven-Dynamic-Dialog-through); [Maddy Thorson: Celeste & TowerFall Physics](https://maddythorson.medium.com/celeste-and-towerfall-physics-d24bd2ae0fc5).
 
@@ -241,10 +241,12 @@ web.dev: версия в URL позволяет кэшировать надол�
 
 Подробности — в блоке «Бест-практика» пункта в `docs/plan-etapy.md`.
 
-## Предложения Сергею (не приняты)
+## Предложения Сергею
 
-1. Шрифт ×6/×8 при «крупном тексте» (Q11, Q33) — Apple HIG: увеличение текста хотя бы до 200 %. Сейчас действует решение №7.
-2. Отражение симметричных кадров машины на 8/16 направлений (Q108) — Slynyrd, Pixelblog 22. Сейчас действует «кадры рисуются, не вращаются».
+Оба предложения приняты 7 декабря 2026 (Сергей: «Принимаем оба, но пока не начинаем доработку»). Записаны в плане v5.3 («Решения команды 2026-12-07») и ТЗ v2.3 §17.2. Код и арт не начинались.
+
+1. **«Крупный текст».** При `largeUi` реплики, подсказки, итоги, подписи кнопок и настроек — ×8. Это 200 % от обычного ×4 и держится на целой сетке (72 px канваса = 18 нат. px). ×6 отвергнут: 150 % (меньше «хотя бы 200 %») и 9×6=54 px канваса не делится на 4. Зоны кнопок +8 нат. px и время ×1,5 остаются. Вёрстка на масштабе 0,404 — в Q27.
+2. **Отражение кадров корпуса.** 16 направлений из 9 уникальных горизонтальным отражением, только если машина сверху симметрична (Slynyrd, Pixelblog 22). Поворот спрайта по-прежнему запрещён. Асимметрия (водитель слева, читаемый номер, включённый поворотник, односторонний декор) — отдельным слоем в системе машины или уникальным кадром.
 
 ## Полный список источников
 
