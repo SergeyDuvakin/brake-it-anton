@@ -109,4 +109,19 @@ export const POLICIES = {
   provoke: policyProvoke,
   panic: policyPanic,
   yield: policyYield,
+  stopForHole: policyStopForHole,
 };
+
+/**
+ * The debug autopilot input for one drive step: the policy holds the pedal,
+ * and Anton gets a tap whenever he is on the phone, drowsy or asleep.
+ * held is null for an unknown policy name, which leaves the pedal alone.
+ * Shared by tick() in game.js and the golden rides, so they cannot drift apart.
+ */
+export function autopilotInput(name, sim) {
+  const policy = POLICIES[name];
+  const held = policy ? !!policy(sim) : null;
+  const attention = sim.attention;
+  const tap = attention === "phone" || attention === "drowsy" || attention === "asleep";
+  return { held, tap };
+}

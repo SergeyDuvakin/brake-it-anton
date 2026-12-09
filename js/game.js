@@ -15,7 +15,7 @@ import { bumperFootGap, render, whenCarsReady } from "./draw.js";
 import { resultKeyAction, startLesson } from "./ui.js";
 import { logicalPoint, pointInRect } from "./geom.js";
 import { LESSONS, futureMissions, getMission } from "./missions.js";
-import { POLICIES } from "./policies.js";
+import { autopilotInput } from "./policies.js";
 import { applyHazardSnap, createSim, hazardSnap, nextHazard, renderAlpha, renderPose, snapRenderPose } from "./sim.js";
 import { attractFreeze as freezeAttract, holdStartExhaust, reloadStartArt, setLoadCaption as forceLoadCaption, startMoverBoxes, stepAttract, warmStartPixels } from "./pixel-start.js";
 import {
@@ -289,10 +289,9 @@ function tick(dt) {
   }
   if (session.phase !== "drive" && session.phase !== "countdown") audio.stopRadio();
   if (autopilot && debug && session.phase === "drive") {
-    const policy = POLICIES[autopilot];
-    if (policy) session.brakeHeld = !!policy(session.sim);
-    const attention = session.sim.attention;
-    if (attention === "phone" || attention === "drowsy" || attention === "asleep") session.tapQueued = true;
+    const input = autopilotInput(autopilot, session.sim);
+    if (input.held !== null) session.brakeHeld = input.held;
+    if (input.tap) session.tapQueued = true;
   }
   const before = session.phase;
   sessionStep(session, dt);

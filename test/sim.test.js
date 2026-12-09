@@ -55,7 +55,8 @@ import {
   safeSpeed,
   steerParams,
 } from "../js/physics.js";
-import { policyCareful, policyNever, policyPanic, policyProvoke, policyStopForHole, policyYield } from "../js/policies.js";
+import { POLICIES, autopilotInput, policyCareful, policyNever, policyPanic, policyProvoke, policyStopForHole, policyYield } from "../js/policies.js";
+import { FIELDS as GOLDEN_FIELDS, compareRide, formatRide, runRide } from "./golden/run-ride.js";
 import { pedPoseKey, dogPoseKey } from "../js/cast.js";
 import { pulse, vibrationPattern } from "../js/haptics.js";
 import { createAudio } from "../js/audio.js";
@@ -4558,4 +4559,98 @@ test("over random rides no car that pulled out ever sits inside the player's car
   }
   assert.ok(rides > 80, `${rides} rides`);
   assert.ok(outcomes.hit > 3, `bumped cars checked: ${JSON.stringify(outcomes)}`);
+});
+
+
+test("R01: lesson1 with the careful policy, run twice, matches itself", () => {
+  const driver = { kind: "policy", name: "careful" };
+  const first = runRide({ missionId: "lesson1", driver });
+  const second = runRide({ missionId: "lesson1", driver });
+  assert.equal(first.result.finished, true);
+  assert.equal(first.seed, getMission("lesson1").seed);
+  assert.deepEqual(first.fields, GOLDEN_FIELDS);
+  assert.ok(first.samples.length > 10);
+  assert.equal(compareRide(first, second), null);
+  // The file form (one sample per line) parses back to the same ride.
+  const text = formatRide(first);
+  assert.equal(text.split("\n").filter((line) => line.trimStart().startsWith("[")).length, first.samples.length);
+  assert.equal(compareRide(first, JSON.parse(text)), null);
+});
+
+test("R01: a changed CFG.irritationRate shows up as patience on the first sample after the first braking", () => {
+  const driver = { kind: "policy", name: "careful" };
+  const base = runRide({ missionId: "lesson1", driver });
+  const brakeCol = base.fields.indexOf("brakeInput");
+  const firstBrake = base.samples.find((row) => row[brakeCol] > 0);
+  assert.ok(firstBrake, "careful brakes on lesson1");
+  const before = CFG.irritationRate;
+  let changed;
+  try {
+    CFG.irritationRate = before * 2;
+    changed = runRide({ missionId: "lesson1", driver });
+  } finally {
+    CFG.irritationRate = before;
+  }
+  assert.equal(CFG.irritationRate, before);
+  const diff = compareRide(base, changed);
+  assert.ok(diff, "the change is caught");
+  assert.equal(diff.field, "patience");
+  assert.equal(diff.step, firstBrake[0]);
+  assert.equal(diff.t, Math.round((firstBrake[0] / 60) * 1000) / 1000);
+  assert.notEqual(diff.expected, diff.actual);
+});
+
+test("R01: an empty trace on lesson1 rides exactly like the never policy", () => {
+  const never = runRide({ missionId: "lesson1", driver: { kind: "policy", name: "never" } });
+  const trace = runRide({ missionId: "lesson1", driver: { kind: "trace", trace: { held: [], events: [] } } });
+  assert.deepEqual(trace.result, never.result);
+  assert.equal(compareRide({ ...never, driver: trace.driver }, trace), null);
+});
+
+test("R01: a trace holds the pedal on its drive steps and queues its taps", () => {
+  const trace = runRide({
+    missionId: "lesson1",
+    driver: { kind: "trace", trace: { held: [[0, 90]], events: [{ step: 10, type: "honk" }] } },
+    maxSteps: 400,
+  });
+  const brakeCol = trace.fields.indexOf("brakeInput");
+  const statsCol = trace.fields.indexOf("stats");
+  // Countdown is 240 steps; the pedal is held for drive steps 0..89 (steps 241..330).
+  const at = (step) => trace.samples.find((row) => row[0] === step);
+  assert.equal(at(240)[brakeCol], 0);
+  assert.ok(at(300)[brakeCol] > 0);
+  assert.ok(trace.samples.some((row) => row[statsCol].playerHonks === 1));
+  assert.equal(trace.result.finished, false);
+});
+
+test("R01: autopilotInput keeps the old tick logic (policy pedal, tap on phone, drowsy, asleep)", () => {
+  const oldTick = (name, sim) => {
+    const session = { brakeHeld: "untouched", tapQueued: false };
+    const policy = POLICIES[name];
+    if (policy) session.brakeHeld = !!policy(sim);
+    const attention = sim.attention;
+    if (attention === "phone" || attention === "drowsy" || attention === "asleep") session.tapQueued = true;
+    return session;
+  };
+  const newTick = (name, sim) => {
+    const session = { brakeHeld: "untouched", tapQueued: false };
+    const input = autopilotInput(name, sim);
+    if (input.held !== null) session.brakeHeld = input.held;
+    if (input.tap) session.tapQueued = true;
+    return session;
+  };
+  assert.equal(POLICIES.stopForHole, policyStopForHole);
+  const sim = createSim(getMission("lesson1"), getMission("lesson1").seed);
+  for (const attention of ["road", "phone", "drowsy", "asleep", "stow", "wake"]) {
+    sim.attention = attention;
+    for (const name of [...Object.keys(POLICIES), "missing"]) {
+      for (const v of [0, 4, 12]) {
+        sim.v = v;
+        assert.deepEqual(newTick(name, sim), oldTick(name, sim), name + " " + attention + " v=" + v);
+      }
+    }
+    assert.equal(autopilotInput("never", sim).tap, attention === "phone" || attention === "drowsy" || attention === "asleep");
+  }
+  assert.equal(autopilotInput("missing", sim).held, null);
+  assert.equal(autopilotInput("always", sim).held, true);
 });

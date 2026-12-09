@@ -8,7 +8,7 @@
     "start": "node tools/serve.js",
     "test": "node --test test/sim.test.js",
     "test:e2e": "playwright test",
-    "lint": "eslint js tools test/sim.test.js",
+    "lint": "eslint js tools test/sim.test.js test/golden",
     "check": "node tools/check-syntax.js"
   },
   "devDependencies": {
