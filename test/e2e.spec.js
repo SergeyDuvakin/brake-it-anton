@@ -3248,3 +3248,311 @@ test("a stale fixed box after a turn cannot shrink the game; every screen fits t
     await browser.close();
   }
 });
+
+// The 3 s window is the assertion (a portrait ride used to roll ~30 m), not a wait for UI.
+async function sampleRide(page, ms) {
+  const samples = [];
+  const started = Date.now();
+  while (Date.now() - started < ms) {
+    samples.push(await page.evaluate(() => {
+      const presented = window.__anton.getPresented();
+      const state = window.__anton.getState();
+      return {
+        s: presented && presented.s,
+        poseS: presented && presented.poseS,
+        phase: state.phase,
+        countdown: state.countdown,
+        brake: state.brake,
+        held: state.held,
+        pauseReason: state.pauseReason,
+      };
+    }));
+    const left = ms - (Date.now() - started);
+    if (left > 0) await page.waitForTimeout(Math.min(200, left));
+  }
+  return samples;
+}
+
+test("Q01 portrait mid-ride pauses, stays paused in landscape, and resume drives", async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.setViewportSize({ width: 896, height: 414 });
+  await page.goto(gameURL("e2e=1"));
+  await page.waitForFunction(() => window.__anton?.hotspots().some((spot) => spot.id === "start"));
+  await clickId(page, "start");
+  await page.waitForFunction(() => window.__anton.getState().phase === "drive" && window.__anton.getState().v > 4);
+  await page.evaluate(() => window.__anton.setTimeScale(1));
+  const pedal = await pedalPoint(page);
+  await page.mouse.move(pedal.x, pedal.y);
+  await page.mouse.down();
+  await page.waitForFunction(() => window.__anton.getState().brake > 0.3);
+
+  await page.setViewportSize({ width: 414, height: 896 });
+  await page.waitForFunction(() => window.__anton.getState().phase === "pause");
+  await expect(page.locator("#rotate")).toBeVisible();
+  await expect(page.locator("#wrap")).toBeHidden();
+  const frozen = await page.evaluate(() => window.__anton.getPresented());
+  expect(frozen.phase).toBe("pause");
+  const held = await page.evaluate(() => window.__anton.getState());
+  expect(held.brake).toBe(0);
+  expect(held.held).toBe(false);
+  expect(held.pauseReason).toBe("rotate");
+  expect(held.brakePointer).toBe(null);
+  await page.mouse.up();
+
+  const samples = await sampleRide(page, 3000);
+  expect(samples.length).toBeGreaterThan(5);
+  for (const sample of samples) {
+    expect(sample.s).toBe(frozen.s);
+    expect(sample.poseS).toBe(frozen.s);
+    expect(sample.phase).toBe("pause");
+    expect(sample.brake).toBe(0);
+    expect(sample.held).toBe(false);
+    expect(sample.pauseReason).toBe("rotate");
+  }
+
+  await page.setViewportSize({ width: 896, height: 414 });
+  await page.waitForFunction(() => !document.body.classList.contains("is-portrait"));
+  await expect(page.locator("#rotate")).toBeHidden();
+  await page.waitForFunction(() => window.__anton.labels().some((item) => item.text === "ПАУЗА"));
+  await page.waitForFunction(() => window.__anton.hotspots().some((spot) => spot.id === "resume"));
+  const back = await page.evaluate(() => window.__anton.getState());
+  expect(back.phase).toBe("pause");
+  expect(back.pauseReason).toBe("rotate");
+  expect(back.s).toBe(frozen.s);
+  expect(back.screen).toBe("play");
+
+  // A second turn must not resume and must not change why the ride is paused.
+  await page.setViewportSize({ width: 414, height: 896 });
+  await page.waitForFunction(() => document.body.classList.contains("is-portrait"));
+  await page.setViewportSize({ width: 896, height: 414 });
+  await page.waitForFunction(() => !document.body.classList.contains("is-portrait"));
+  const again = await page.evaluate(() => window.__anton.getState());
+  expect(again.phase).toBe("pause");
+  expect(again.pauseReason).toBe("rotate");
+  expect(again.s).toBe(frozen.s);
+
+  await clickId(page, "resume");
+  await page.waitForFunction(() => window.__anton.getState().phase === "drive");
+  const resumed = await page.evaluate(() => window.__anton.getState());
+  expect(resumed.countdown).toBe(0);
+  expect(resumed.brake).toBe(0);
+  expect(resumed.held).toBe(false);
+  expect(resumed.pauseReason).toBe(null);
+  await page.waitForFunction((start) => window.__anton.getPresented().s > start + 0.4, frozen.s);
+  expect(errors).toEqual([]);
+});
+
+test("Q01 portrait during 3-2-1 pauses and resume continues the countdown", async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.setViewportSize({ width: 896, height: 414 });
+  await page.goto(gameURL("e2e=1"));
+  await page.waitForFunction(() => window.__anton?.hotspots().some((spot) => spot.id === "start"));
+  await page.evaluate(() => window.__anton.setTimeScale(1));
+  await clickId(page, "start");
+  await page.waitForFunction(() => {
+    const state = window.__anton.getState();
+    return state.phase === "countdown" && (state.countdown === 3 || state.countdown === 2 || state.countdown === 1);
+  });
+  await page.evaluate(() => window.__anton.setTimeScale(0));
+  const before = await page.evaluate(() => window.__anton.getState());
+
+  await page.setViewportSize({ width: 414, height: 896 });
+  await page.waitForFunction(() => window.__anton.getState().phase === "pause");
+  await expect(page.locator("#rotate")).toBeVisible();
+  // Clock runs again. Without the pause the countdown would finish and the car would move.
+  await page.evaluate(() => window.__anton.setTimeScale(2));
+  const samples = await sampleRide(page, 3000);
+  expect(samples.length).toBeGreaterThan(5);
+  for (const sample of samples) {
+    expect(sample.s).toBe(0);
+    expect(sample.poseS).toBe(0);
+    expect(sample.phase).toBe("pause");
+    expect(sample.countdown).toBe(before.countdown);
+    expect(sample.pauseReason).toBe("rotate");
+    expect(sample.brake).toBe(0);
+  }
+
+  await page.setViewportSize({ width: 896, height: 414 });
+  await page.waitForFunction(() => !document.body.classList.contains("is-portrait"));
+  await expect(page.locator("#rotate")).toBeHidden();
+  await page.waitForFunction(() => window.__anton.labels().some((item) => item.text === "ПАУЗА"));
+  const landed = await page.evaluate(() => window.__anton.getState());
+  expect(landed.phase).toBe("pause");
+  expect(landed.countdown).toBe(before.countdown);
+  expect(landed.s).toBe(0);
+
+  await page.evaluate(() => window.__anton.setTimeScale(1));
+  await clickId(page, "resume");
+  const resumed = await page.evaluate(() => window.__anton.getState());
+  expect(resumed.phase).toBe("countdown");
+  expect(resumed.s).toBe(0);
+  expect(resumed.brake).toBe(0);
+  expect(resumed.pauseReason).toBe(null);
+  await page.evaluate(() => window.__anton.setTimeScale(4));
+  await page.waitForFunction(() => window.__anton.getState().phase === "drive");
+  await page.waitForFunction(() => window.__anton.getPresented().s > 0);
+  expect(errors).toEqual([]);
+});
+
+test("Q01 pagehide pauses once, and portrait does not cut the impact", async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.setViewportSize({ width: 896, height: 414 });
+  await page.goto(gameURL("e2e=1"));
+  await page.waitForFunction(() => window.__anton?.hotspots().some((spot) => spot.id === "start"));
+  await clickId(page, "start");
+  await page.waitForFunction(() => window.__anton.getState().phase === "drive" && window.__anton.getState().v > 4);
+  await page.evaluate(() => window.__anton.setTimeScale(1));
+  const pedal = await pedalPoint(page);
+  await page.mouse.move(pedal.x, pedal.y);
+  await page.mouse.down();
+  await page.waitForFunction(() => window.__anton.getState().brake > 0.3);
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event("pagehide"));
+  });
+  await page.waitForFunction(() => window.__anton.getState().phase === "pause");
+  await page.mouse.up();
+  const hidden = await page.evaluate(() => window.__anton.getState());
+  expect(hidden.pauseReason).toBe("hidden");
+  expect(hidden.brake).toBe(0);
+  expect(hidden.held).toBe(false);
+  expect(hidden.brakePointer).toBe(null);
+  const frozenS = hidden.s;
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event("pagehide"));
+    const hiddenWas = Object.getOwnPropertyDescriptor(Document.prototype, "hidden");
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
+    document.dispatchEvent(new Event("visibilitychange"));
+    window.dispatchEvent(new Event("pagehide"));
+    if (hiddenWas) Object.defineProperty(document, "hidden", hiddenWas);
+    else delete document.hidden;
+  });
+  const twice = await page.evaluate(() => window.__anton.getState());
+  expect(twice.phase).toBe("pause");
+  expect(twice.pauseReason).toBe("hidden");
+  expect(twice.s).toBe(frozenS);
+  await page.waitForTimeout(400);
+  const stayed = await page.evaluate(() => window.__anton.getPresented());
+  expect(stayed.phase).toBe("pause");
+  expect(stayed.s).toBe(frozenS);
+
+  // Impact keeps playing behind the rotate screen and lands on the result, not on pause.
+  await page.evaluate(() => {
+    window.__anton.debugStart("lesson1");
+    window.__anton.setTimeScale(1);
+    window.__anton.debugImpact("ped");
+  });
+  await page.waitForFunction(() => window.__anton.getState().phase === "impact");
+  await page.setViewportSize({ width: 414, height: 896 });
+  const mid = await page.evaluate(() => window.__anton.getState());
+  expect(mid.phase === "impact" || mid.phase === "result").toBe(true);
+  expect(mid.phase).not.toBe("pause");
+  expect(mid.pauseReason).toBe(null);
+  await page.waitForFunction(() => window.__anton.getState().phase === "result");
+  const crashed = await page.evaluate(() => window.__anton.getState());
+  expect(crashed.pauseReason).toBe(null);
+  await page.setViewportSize({ width: 896, height: 414 });
+  await page.waitForFunction(() => !document.body.classList.contains("is-portrait"));
+  await expect(page.locator("#rotate")).toBeHidden();
+  const result = await page.evaluate(() => window.__anton.getState());
+  expect(result.phase).toBe("result");
+  expect(result.screen).toBe("play");
+  expect(await page.evaluate(() => window.__anton.hotspots().some((spot) => spot.id === "retry"))).toBe(true);
+  expect(await page.evaluate(() => window.__anton.hotspots().some((spot) => spot.id === "resume"))).toBe(false);
+  expect(errors).toEqual([]);
+});
+
+test("Q01 portrait on the title and in the garage does not start a ride", async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.setViewportSize({ width: 896, height: 414 });
+  await page.goto(gameURL("e2e=1"));
+  await page.waitForFunction(() => window.__anton?.hotspots().some((spot) => spot.id === "garage"));
+  await page.setViewportSize({ width: 414, height: 896 });
+  await expect(page.locator("#rotate")).toBeVisible();
+  await expect(page.locator("#wrap")).toBeHidden();
+  const titled = await page.evaluate(() => window.__anton.getState());
+  expect(titled.screen).toBe("title");
+  expect(titled.phase).toBe(null);
+  await page.setViewportSize({ width: 896, height: 414 });
+  await page.waitForFunction(() => !document.body.classList.contains("is-portrait"));
+  await expect(page.locator("#rotate")).toBeHidden();
+  await page.waitForFunction(() => window.__anton.hotspots().some((spot) => spot.id === "start"));
+  await clickId(page, "garage");
+  await page.waitForFunction(() => window.__anton.getState().screen === "garage");
+  await page.setViewportSize({ width: 414, height: 896 });
+  await expect(page.locator("#rotate")).toBeVisible();
+  expect(await page.evaluate(() => window.__anton.getState().screen)).toBe("garage");
+  expect(await page.evaluate(() => window.__anton.getState().phase)).toBe(null);
+  await page.setViewportSize({ width: 896, height: 414 });
+  await page.waitForFunction(() => !document.body.classList.contains("is-portrait"));
+  await page.waitForFunction(() => window.__anton.hotspots().some((spot) => spot.id === "go"));
+  expect(await page.evaluate(() => window.__anton.getState().screen)).toBe("garage");
+  expect(errors).toEqual([]);
+});
+
+test("Q01 a press that began in landscape does not click a button behind the rotate screen", async ({ page }) => {
+  const errors = watchErrors(page);
+  const centre = (id) => page.evaluate((target) => {
+    const spot = window.__anton.hotspots().find((item) => item.id === target);
+    const rect = document.querySelector("canvas").getBoundingClientRect();
+    return {
+      x: rect.left + (spot.x + spot.w / 2) * (rect.width / 1600),
+      y: rect.top + (spot.y + spot.h / 2) * (rect.height / 900),
+    };
+  }, id);
+  await page.setViewportSize({ width: 896, height: 414 });
+  await page.goto(gameURL("e2e=1"));
+  await page.waitForFunction(() => window.__anton?.hotspots().some((spot) => spot.id === "start"));
+  await clickId(page, "start");
+  await page.waitForFunction(() => window.__anton.getState().phase === "drive" && window.__anton.getState().v > 4);
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => window.__anton.getState().phase === "pause");
+  await page.waitForFunction(() => window.__anton.hotspots().some((spot) => spot.id === "resume"));
+  const before = await page.evaluate(() => window.__anton.getState());
+  expect(before.pauseReason).toBe("escape");
+
+  const down = await centre("resume");
+  await page.mouse.move(down.x, down.y);
+  await page.mouse.down();
+  expect((await page.evaluate(() => window.__anton.getState())).pressed).toBe("resume");
+
+  // Turn the phone while the finger is still down, turn it back, let go on the button.
+  await page.setViewportSize({ width: 414, height: 896 });
+  await page.waitForFunction(() => document.body.classList.contains("is-portrait"));
+  await page.setViewportSize({ width: 896, height: 414 });
+  await page.waitForFunction(() => !document.body.classList.contains("is-portrait"));
+  await page.waitForFunction(() => window.__anton.hotspots().some((spot) => spot.id === "resume"));
+  const up = await centre("resume");
+  await page.mouse.move(up.x, up.y);
+  await page.mouse.up();
+  await page.waitForTimeout(300);
+  const after = await page.evaluate(() => window.__anton.getState());
+  expect(after.phase).toBe("pause");
+  expect(after.pauseReason).toBe("escape");
+  expect(after.pressed).toBe(null);
+  expect(after.s).toBe(before.s);
+
+  // A tap on the same button in landscape still resumes.
+  await clickId(page, "resume");
+  await page.waitForFunction(() => window.__anton.getState().phase === "drive");
+  expect(errors).toEqual([]);
+});
+
+test("Q01 the pause comes from the orientation event, not from the next frame", async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.setViewportSize({ width: 896, height: 414 });
+  await page.goto(gameURL("e2e=1"));
+  await page.waitForFunction(() => window.__anton?.hotspots().some((spot) => spot.id === "start"));
+  await clickId(page, "start");
+  await page.waitForFunction(() => window.__anton.getState().phase === "drive" && window.__anton.getState().v > 4);
+  // Stop the frame loop for good: whatever pauses the ride now is an event handler.
+  await page.evaluate(() => {
+    window.requestAnimationFrame = () => 0;
+  });
+  await page.waitForTimeout(200);
+  await page.setViewportSize({ width: 414, height: 896 });
+  await page.waitForFunction(() => document.body.classList.contains("is-portrait"));
+  const state = await page.evaluate(() => window.__anton.getState());
+  expect(state.phase).toBe("pause");
+  expect(state.pauseReason).toBe("rotate");
+  expect(errors).toEqual([]);
+});

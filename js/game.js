@@ -23,7 +23,6 @@ import {
   keyDown,
   keyUp,
   onBlur,
-  onVisibility,
   pauseSession,
   pointerDown,
   pointerMove,
@@ -378,6 +377,11 @@ function frame(now) {
     syncOrient();
     fitCanvas();
   }
+  // The orientation handlers pause at once. This only catches a live ride
+  // that is still going behind the overlay, before it steps. It pauses
+  // drive and countdown and nothing else (pauseLiveRide skips impact,
+  // result and an existing pause), and it never resumes.
+  if (document.body.classList.contains("is-portrait")) pauseLiveRide("rotate");
   applyBuffer();
   const drained = drainFrame(acc, (now - last) / 1000, timeScale);
   last = now;
@@ -487,7 +491,11 @@ canvas.addEventListener("pointerdown", (event) => {
   }
 });
 
-canvas.addEventListener("pointerup", (event) => finishPress(event, true));
+canvas.addEventListener("pointerup", (event) => {
+  // A finger that went down in landscape must not finish the click behind
+  // the "turn the phone" screen. The release still drops the pedal.
+  finishPress(event, !document.body.classList.contains("is-portrait"));
+});
 canvas.addEventListener("pointercancel", (event) => finishPress(event, false));
 canvas.addEventListener("lostpointercapture", (event) => finishPress(event, false));
 
@@ -536,7 +544,14 @@ window.addEventListener("blur", () => {
 });
 
 document.addEventListener("visibilitychange", () => {
-  if (session) onVisibility(session, document.hidden);
+  if (document.hidden) pauseLiveRide("hidden");
+});
+
+// A phone call on iOS can send pagehide and skip visibilitychange.
+// A second signal does not change the reason: pauseSession ignores
+// anything that is already paused.
+window.addEventListener("pagehide", () => {
+  pauseLiveRide("hidden");
 });
 
 // Whole pixels only, so a fractional toolbar twitch does not refit every frame.
@@ -582,11 +597,55 @@ function metricChanged(next) {
   return Object.keys(next).some((key) => next[key] !== metric[key]);
 }
 
-function syncOrient() {
-  const query = window.matchMedia?.("(orientation: portrait)");
-  const mediaMatches = query && typeof query.matches === "boolean" ? query.matches : undefined;
-  const portrait = isPortraitOrientation(mediaMatches, window.innerWidth, window.innerHeight);
+function portraitNow(mediaMatches) {
+  let matches = mediaMatches;
+  if (typeof matches !== "boolean") {
+    const query = window.matchMedia?.("(orientation: portrait)");
+    matches = query && typeof query.matches === "boolean" ? query.matches : undefined;
+  }
+  // matchMedia wins. innerWidth/innerHeight are only the fallback: iOS can
+  // report the new orientation up to ~0.5 s before it updates the size.
+  return isPortraitOrientation(matches, window.innerWidth, window.innerHeight);
+}
+
+function releaseCapturedPointer(pointerId) {
+  if (pointerId === null || pointerId === undefined) return;
+  try {
+    canvas.releasePointerCapture(pointerId);
+  } catch {
+    /* The pointer was not captured. clearControls still drops the pedal. */
+  }
+}
+
+/**
+ * Pause a ride that still accepts input, and drop the finger first.
+ * Impact, result and an existing pause are left as they are, so a second
+ * signal (pagehide after visibilitychange, or another turn) does not
+ * change the reason or cut the crash scene.
+ */
+function pauseLiveRide(reason) {
+  if (!session) return;
+  if (session.phase !== "drive" && session.phase !== "countdown") return;
+  const brakeId = session.pointerId;
+  const wakeId = session.wakeId;
+  uiPointer.over = null;
+  uiPointer.pressed = null;
+  releaseCapturedPointer(brakeId);
+  releaseCapturedPointer(wakeId);
+  // The radio is not touched here: like blur, Escape and hidden, the frame
+  // loop stops it once the phase is no longer drive/countdown.
+  pauseSession(session, reason);
+}
+
+function syncOrient(mediaMatches) {
+  const portrait = portraitNow(mediaMatches);
+  const becamePortrait = portrait && !document.body.classList.contains("is-portrait");
   document.body.classList.toggle("is-portrait", portrait);
+  if (!becamePortrait) return;
+  // A press that started on a button must not finish behind the overlay.
+  uiPointer.over = null;
+  uiPointer.pressed = null;
+  pauseLiveRide("rotate");
 }
 
 function currentDisplayMode() {
@@ -700,11 +759,32 @@ function scheduleRefit() {
   }
 }
 
-window.addEventListener("resize", refitSoon);
-window.addEventListener("orientationchange", scheduleRefit);
-window.screen?.orientation?.addEventListener("change", scheduleRefit);
-window.matchMedia?.("(orientation: portrait)")?.addEventListener?.("change", scheduleRefit);
-window.visualViewport?.addEventListener("resize", refitSoon);
+function onOrientationSignal(event) {
+  // Pause in the handler, not on the next frame. The size may still be old.
+  const mediaMatches = typeof event?.matches === "boolean" ? event.matches : undefined;
+  syncOrient(mediaMatches);
+}
+
+window.addEventListener("resize", (event) => {
+  onOrientationSignal(event);
+  refitSoon();
+});
+window.addEventListener("orientationchange", (event) => {
+  onOrientationSignal(event);
+  scheduleRefit();
+});
+window.screen?.orientation?.addEventListener("change", (event) => {
+  onOrientationSignal(event);
+  scheduleRefit();
+});
+window.matchMedia?.("(orientation: portrait)")?.addEventListener?.("change", (event) => {
+  onOrientationSignal(event);
+  scheduleRefit();
+});
+window.visualViewport?.addEventListener("resize", (event) => {
+  onOrientationSignal(event);
+  refitSoon();
+});
 syncOrient();
 syncHomeHint();
 fitCanvas();

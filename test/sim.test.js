@@ -1350,6 +1350,120 @@ test("pause, blur and hide clear the pedal and the held keys", () => {
   assert.equal(session.brakeHeld, false);
 });
 
+test("portrait pause freezes countdown and drive, and resume keeps the countdown", () => {
+  const session = createSession(getMission("lesson1"), { seed: 11 });
+  sessionStep(session, 1.25);
+  assert.equal(session.phase, "countdown");
+  assert.ok(session.countdownAcc < COUNTDOWN_TOTAL);
+  const acc = session.countdownAcc;
+  const shown = session.countdown;
+  session.brakeHeld = true;
+  session.pointerId = 4;
+  session.wakeId = 9;
+  session.sim.brakeInput = 1;
+  // Space is only taken in drive, so in the countdown it must leave no key behind.
+  keyDown(session, "Space");
+  assert.equal(session.keysDown.size, 0);
+  pauseSession(session, "rotate");
+  assert.equal(session.phase, "pause");
+  assert.equal(session.pauseReason, "rotate");
+  assert.equal(session.countdownAcc, acc);
+  assert.equal(session.countdown, shown);
+  assert.equal(session.brakeHeld, false);
+  assert.equal(session.pointerId, null);
+  assert.equal(session.wakeId, null);
+  assert.equal(session.keysDown.size, 0);
+  assert.equal(session.sim.brakeInput, 0);
+  assert.equal(session.sim.s, 0);
+  sessionStep(session, 3);
+  assert.equal(session.phase, "pause");
+  assert.equal(session.countdownAcc, acc);
+  assert.equal(session.sim.s, 0);
+  // pagehide after the turn must not replace the reason or resume.
+  pauseSession(session, "hidden");
+  assert.equal(session.phase, "pause");
+  assert.equal(session.pauseReason, "rotate");
+  resumeSession(session);
+  assert.equal(session.phase, "countdown");
+  assert.equal(session.pauseReason, null);
+  assert.equal(session.countdownAcc, acc);
+  sessionStep(session, 0.2);
+  assert.equal(session.phase, "countdown");
+  assert.equal(session.sim.s, 0);
+  assert.equal(session.sim.brakeInput, 0);
+
+  const ride = createSession(getMission("lesson1"), { seed: 11 });
+  sessionStep(ride, COUNTDOWN_TOTAL);
+  assert.equal(ride.phase, "drive");
+  sessionStep(ride, 0.5);
+  assert.ok(ride.sim.s > 0);
+  const travelled = ride.sim.s;
+  ride.brakeHeld = true;
+  ride.pointerId = 2;
+  ride.sim.brakeInput = 0.9;
+  ride.sim.prevS = 0;
+  keyDown(ride, "Space");
+  assert.ok(ride.keysDown.has("Space"));
+  pauseSession(ride, "rotate");
+  assert.equal(ride.keysDown.size, 0);
+  assert.equal(ride.phase, "pause");
+  assert.equal(ride.pauseReason, "rotate");
+  assert.equal(ride.sim.brakeInput, 0);
+  assert.equal(ride.brakeHeld, false);
+  assert.equal(ride.pointerId, null);
+  assert.equal(ride.sim.s, travelled);
+  assert.equal(ride.sim.prevS, travelled);
+  sessionStep(ride, 3);
+  assert.equal(ride.sim.s, travelled);
+  pauseSession(ride, "rotate");
+  pauseSession(ride, "hidden");
+  assert.equal(ride.pauseReason, "rotate");
+  resumeSession(ride);
+  assert.equal(ride.phase, "drive");
+  assert.equal(ride.countdown, 0);
+  sessionStep(ride, 0.2);
+  assert.ok(ride.sim.s > travelled);
+  assert.equal(ride.sim.brakeInput, 0);
+  assert.equal(ride.brakeHeld, false);
+});
+
+test("portrait pause and pagehide leave the impact scene running", () => {
+  pauseSession(null, "rotate");
+  pauseSession(undefined, "hidden");
+
+  const crash = createSession(getMission("lesson1"), { seed: 11 });
+  crash.phase = "drive";
+  crash.countdownAcc = COUNTDOWN_TOTAL;
+  crash.sim.done = true;
+  crash.sim.success = false;
+  crash.sim.failCause = "pedestrian";
+  crash.sim.failReason = "body";
+  crash.sim.lastHit = { id: "h", type: "pedestrian", t: 0, x: 1.2, color: "pink" };
+  sessionStep(crash, 1 / 60);
+  assert.equal(crash.phase, "impact");
+  const ms = crash.impact.ms;
+  pauseSession(crash, "rotate");
+  pauseSession(crash, "hidden");
+  assert.equal(crash.phase, "impact");
+  assert.equal(crash.pauseReason, null);
+  sessionStep(crash, 0.4);
+  assert.equal(crash.phase, "impact");
+  assert.ok(crash.impact.ms > ms);
+  sessionStep(crash, 1);
+  assert.equal(crash.phase, "result");
+
+  const done = createSession(getMission("lesson1"), { seed: 11 });
+  done.phase = "result";
+  done.pauseReason = null;
+  pauseSession(done, "rotate");
+  assert.equal(done.phase, "result");
+  assert.equal(done.pauseReason, null);
+  done.phase = "replay";
+  pauseSession(done, "hidden");
+  assert.equal(done.phase, "replay");
+  assert.equal(done.pauseReason, null);
+});
+
 test("victory unlocks the next lesson only, and a bad save does not unlock the game", () => {
   const blank = parseSave(null);
   assert.equal(blank.ok, true);
